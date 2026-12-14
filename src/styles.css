@@ -27,3 +27,11 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 .det{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}.det span{color:var(--mut);font-size:12px;display:block}
 @media(max-width:700px){.chat{grid-template-columns:1fr;height:auto}.row,.det{grid-template-columns:1fr}}
 .cam{width:100%;aspect-ratio:1;max-width:320px;margin:6px auto 0;border-radius:20px;overflow:hidden;background:#2b1a22;display:grid;place-items:center;color:#fff;text-align:center}.cam video,.cam img{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+
+
+.demo-login{margin-top:24px;padding-top:20px;border-top:1px solid var(--line,#ecd5d8)}
+.demo-login h3{font-size:23px}.demo-login p{font-size:13px;color:var(--mut);margin:6px 0 14px}
+.demo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+button.demo-account{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px;background:#f8f1ed;color:var(--ink);border:1px solid #e5d6cf;min-width:0}
+button.demo-account:hover{background:#f3e4e4;border-color:#bd9299}button.demo-account strong{font-size:13px}button.demo-account small,button.demo-account span{font-size:11px;color:var(--mut);overflow-wrap:anywhere;max-width:100%}button.demo-account b{color:var(--p);font-size:11px;margin-top:4px}
+@media(max-width:380px){.demo-grid{grid-template-columns:1fr}}
