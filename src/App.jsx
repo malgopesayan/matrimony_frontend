@@ -1055,22 +1055,28 @@ function Chat() {
       .catch(() => {});
   }, []);
 
-  const pull = useCallback(
-    () =>
-      sel &&
-      api('/chat/' + sel.id)
-        .then(setMsgs)
-        .catch(() => {}),
-    [sel]
-  );
+  const [refresh, setRefresh] = useState(0);
+  const [chatError, setChatError] = useState('');
+  const pull = () => setRefresh(n => n + 1);
 
   useEffect(() => {
-    pull();
-
-    const t = setInterval(pull, 3000);
-
-    return () => clearInterval(t);
-  }, [pull]);
+    if (!sel) return;
+    let alive = true;
+    let pending = false;
+    const poll = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const next = await api('/chat/' + sel.id);
+        if (alive) { setMsgs(next); setChatError(''); }
+      } catch (e) {
+        if (alive) { setMsgs([]); setChatError(e.message); }
+      } finally { pending = false; }
+    };
+    poll();
+    const t = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [sel, refresh]);
 
   useEffect(() => {
     end.current?.scrollIntoView();
@@ -1081,13 +1087,11 @@ function Chat() {
 
     if (!txt.trim()) return;
 
-    await api('/chat/' + sel.id, {
-      method: 'POST',
-      body: { body: txt }
-    });
-
-    setTxt('');
-    pull();
+    try {
+      await api('/chat/' + sel.id, { method: 'POST', body: { body: txt } });
+      setTxt('');
+      pull();
+    } catch (e) { setChatError(e.message); }
   };
 
   return (
@@ -1100,7 +1104,7 @@ function Chat() {
             <div
               key={u.id}
               className={sel?.id === u.id ? 'on' : ''}
-              onClick={() => setSel(u)}
+              onClick={() => { setMsgs([]); setChatError(''); setSel(u); }}
             >
               <Av u={u} s={40} />
               {u.name}
@@ -1122,6 +1126,7 @@ function Chat() {
           {sel ? (
             <>
               <b>{sel.name}</b>
+              {chatError && <p role="alert">{chatError}</p>}
 
               <div className="msgs">
                 {msgs.map(m => (
@@ -1146,7 +1151,7 @@ function Chat() {
                   placeholder="Type a message…"
                 />
 
-                <button>Send</button>
+                <button disabled={Boolean(chatError)}>Send</button>
               </form>
             </>
           ) : (
