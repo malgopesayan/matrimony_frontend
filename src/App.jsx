@@ -109,14 +109,15 @@ const Av = ({ u, s = 64 }) =>
     <img
       className="av"
       style={{ width: s, height: s }}
-      src={u.photo}
+      src={u.photo.startsWith('/') ? API_BASE + u.photo : u.photo}
+      alt={u.name + ' profile photo'} loading="lazy"
     />
   ) : (
     <div
       className="av"
       style={{ width: s, height: s, fontSize: s / 2.4 }}
     >
-      {u.name[0]}
+      {u.name?.[0] || '?'}
     </div>
   );
 
@@ -124,55 +125,55 @@ const Av = ({ u, s = 64 }) =>
 // PROFILE CARD
 // ==========================================
 
-function Card({ u, reload }) {
-  const send = async () => {
-    const r = await api('/interests', {
-      method: 'POST',
-      body: { to_id: u.id }
-    });
-
-    toast(
-      r.status === 'accepted'
-        ? "It's a match! 🎉"
-        : 'Interest sent 💌'
-    );
-
-    reload && reload();
+function SaveButton({ u, reload }) {
+  const [saved, setSaved] = useState(Boolean(u.saved));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setSaved(Boolean(u.saved)), [u.id, u.saved]);
+  const toggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await api('/shortlist/' + u.id, { method: saved ? 'DELETE' : 'PUT' });
+      setSaved(result.saved);
+      toast(result.saved ? 'Added to your shortlist' : 'Removed from your shortlist');
+      reload?.();
+    } catch {} finally { setBusy(false); }
   };
+  return <button type="button" className={'save-btn ' + (saved ? 'is-saved' : '')} disabled={busy}
+    aria-pressed={saved} aria-label={saved ? 'Remove from shortlist' : 'Save to shortlist'} onClick={toggle}>
+    <span aria-hidden="true">{saved ? '♥' : '♡'}</span> {saved ? 'Saved' : 'Save'}
+  </button>;
+}
 
+function Card({ u, reload }) {
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api('/interests', { method: 'POST', body: { to_id: u.id } });
+      toast(r.status === 'accepted' ? "It's a match!" : 'Interest sent');
+      reload?.();
+    } catch {} finally { setBusy(false); }
+  };
   return (
-    <div className="card pc">
-      <Link to={'/u/' + u.id}>
-        <Av u={u} s={92} />
-        <h3>{u.name}, {u.age}</h3>
-      </Link>
-
-      <p>
-        {[u.profession, u.city].filter(Boolean).join(' • ')}
-      </p>
-
-      <p>
-        {[u.religion, u.community].filter(Boolean).join(', ')}
-      </p>
-
-      {u.score != null && (
-        <div className="score">{u.score}% match</div>
-      )}
-
-      <div style={{ marginTop: 10 }}>
-        {u.interest ? (
-          <span className="pill">
-            {u.interest === 'received'
-              ? 'Wants to connect'
-              : u.interest}
-          </span>
-        ) : (
-          <button className="sm" onClick={send}>
-            ♥ Send Interest
-          </button>
-        )}
+    <article className="card pc match-card">
+      <div className="match-visual">
+        <Link to={'/u/' + u.id} className="match-image" aria-label={'View ' + u.name}><Av u={u} s={220} /></Link>
+        <SaveButton u={u} reload={reload} />
+        {u.score != null && <span className="score">{u.score}% preference match</span>}
       </div>
-    </div>
+      <div className="match-body">
+        <Link to={'/u/' + u.id}><h3>{u.name}, {u.age}</h3></Link>
+        <p>{[u.profession, u.city].filter(Boolean).join(' · ') || 'Profile details pending'}</p>
+        <p>{[u.education, u.height].filter(Boolean).join(' · ')}</p>
+        <p>{[u.religion, u.community].filter(Boolean).join(' · ')}</p>
+        <div className="match-actions">
+          {u.interest ? <span className="pill">{u.interest === 'received' ? 'Wants to connect' : u.interest}</span>
+            : <button disabled={busy} onClick={send}>Send interest</button>}
+          <Link className="text-link" to={'/u/' + u.id}>View profile →</Link>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -203,9 +204,11 @@ function Nav() {
             <>
               {L('/matches', 'Matches')}
               {L('/search', 'Search')}
+              {L('/shortlist', 'Shortlist')}
               {L('/interests', 'Interests')}
               {L('/chat', 'Chat')}
               {L('/profile', 'My Profile')}
+              {L('/safety', 'Safety')}
             </>
           )}
 
@@ -235,57 +238,37 @@ function Nav() {
 
 function Landing() {
   const { user } = useAuth();
-
-  return (
-    <>
-      <div className="hero">
-        <div>
-          <h1>Find the one you'll call home</h1>
-
-          <p>
-            Verified profiles, thoughtful matches and safe
-            conversations — one account per person.
-          </p>
-
-          <Link to={user ? '/matches' : '/register'}>
-            <button>Create Your Profile</button>
-          </Link>
-
-          <Link to="/login">
-            <button className="ghost">Sign in</button>
-          </Link>
+  const destination = user ? (user.role === 'admin' ? '/admin' : '/matches') : '/register';
+  return <main className="landing">
+    <section className="hero">
+      <div className="hero-copy">
+        <span className="eyebrow">A meaningful beginning</span>
+        <h1>Find someone to <em>build a life</em> with.</h1>
+        <p>Discover people who share your hopes, values and vision for the future. Make the first move at your own pace.</p>
+        <div className="hero-actions">
+          <Link className="cta" to={destination}>{user ? 'Explore your matches' : 'Create a free profile'} <span>→</span></Link>
+          {!user && <Link className="cta secondary" to="/login">Sign in</Link>}
         </div>
+        <div className="hero-note">Private conversations · Your preferences · Your choice</div>
       </div>
-
-      <div className="wrap">
-        <div className="feat">
-          {[
-            [
-              '🛡️',
-              'Verified & Safe',
-              'Face-based duplicate detection keeps profiles genuine.'
-            ],
-            [
-              '🎯',
-              'Smart Matches',
-              'Weighted compatibility from your partner preferences.'
-            ],
-            [
-              '💬',
-              'Private Chat',
-              'Chat opens only after both sides accept.'
-            ]
-          ].map(f => (
-            <div className="card" key={f[1]}>
-              <div style={{ fontSize: 34 }}>{f[0]}</div>
-              <h3>{f[1]}</h3>
-              <p style={{ color: 'var(--mut)' }}>{f[2]}</p>
-            </div>
-          ))}
-        </div>
+      <div className="hero-art" aria-hidden="true">
+        <div className="arch"><div className="arch-inner"><span className="art-star">✦</span><div className="rings"><i/><i/></div><span className="art-title">Together</span><span className="art-subtitle">A story worth beginning.</span><span className="art-star bottom">✧</span></div></div>
+        <div className="art-label">01 / A new chapter</div>
       </div>
-    </>
-  );
+    </section>
+    <section className="wrap landing-section">
+      <span className="eyebrow">Designed for real connections</span>
+      <h2>Take the next step, with confidence.</h2>
+      <div className="feat">
+        {[
+          ['01','Create your profile','Tell your story and set your partner preferences.'],
+          ['02','Discover compatible people','Explore preference-based matches and save profiles you like.'],
+          ['03','Connect on your terms','Send an interest, and chat after it is accepted. Block or report if needed.']
+        ].map(([n,title,desc]) => <article className="card" key={n}><span className="feature-number">{n}</span><h3>{title}</h3><p>{desc}</p></article>)}
+      </div>
+    </section>
+    <footer className="landing-footer"><strong>MatrimonyConnect</strong><span>Meaningful connections begin with a conversation.</span><Link to={destination}>Get started →</Link></footer>
+  </main>;
 }
 
 // ==========================================
@@ -438,7 +421,7 @@ function Camera({ onCapture }) {
   return (
     <div className="f">
       <label>
-        Live selfie for duplicate-account check (not stored)
+        Live selfie for duplicate-account check (face comparison data is stored)
       </label>
 
       <div className="cam">
@@ -678,36 +661,59 @@ function Register() {
 // ==========================================
 
 function Matches() {
+  const { user } = useAuth();
   const [l, setL] = useState(null);
-
-  const load = useCallback(
-    () => api('/matches').then(setL).catch(() => setL([])),
-    []
-  );
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  return (
-    <div className="wrap">
-      <h2>Recommended for you</h2>
-
-      <p style={{ color: 'var(--mut)' }}>
-        Ranked by your partner preferences — update them in My Profile.
-      </p>
-
-      {l && (
-        <div className="grid">
-          {l.map(u => (
-            <Card key={u.id} u={u} reload={load} />
-          ))}
-        </div>
-      )}
-
-      {l && !l.length && <p>No matches yet.</p>}
+  const [counts, setCounts] = useState(null);
+  const [error, setError] = useState('');
+  const [sort, setSort] = useState('match');
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const [matches, saved, interests] = await Promise.all([api('/matches'), api('/shortlist'), api('/interests')]);
+      setL(matches);
+      setCounts({ saved: saved.length, received: interests.filter(i => i.direction === 'received' && i.status === 'pending').length,
+        accepted: interests.filter(i => i.status === 'accepted').length });
+    } catch(e) { setError(e.message); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const fields = ['name','dob','religion','education','profession','city','height','about','photo'];
+  const progress = Math.round(fields.filter(k => user?.[k]).length / fields.length * 100);
+  const rows = [...(l || [])].sort((a,b) => sort === 'recent' ? b.id-a.id : sort === 'age' ? a.age-b.age : (b.score || 0)-(a.score || 0));
+  return <main className="wrap dashboard">
+    <section className="dashboard-head">
+      <div><span className="eyebrow">Your journey</span><h1>Welcome, {user?.name?.split(' ')[0] || 'member'}.</h1><p>Discover a connection that feels right for you.</p><Link className="cta" to="/search">Explore profiles →</Link></div>
+      <div className="completion"><div className="completion-top"><strong>Profile completeness</strong><b>{progress}%</b></div><progress value={progress} max="100" aria-label="Profile completeness"/><p>A detailed profile helps others get to know you.</p><Link className="text-link" to="/profile">Update your profile →</Link></div>
+    </section>
+    <div className="quick-stats">
+      {[[l?.length,'Recommended','/matches'],[counts?.saved,'Shortlisted','/shortlist'],[counts?.received,'New interests','/interests'],[counts?.accepted,'Connections','/chat']].map(([n,label,to]) => <Link className="card stat-tile" key={label} to={to}><span>{label}</span><b>{n ?? '—'}</b><small>Explore →</small></Link>)}
     </div>
-  );
+    <div className="section-head"><div><span className="eyebrow">Discover</span><h2>Recommended for you</h2><p>Based on your saved partner preferences, not a prediction of relationship success.</p></div><label>Sort by<select value={sort} onChange={e => setSort(e.target.value)}><option value="match">Preference match</option><option value="recent">Newest members</option><option value="age">Age: low to high</option></select></label></div>
+    {error ? <div className="card empty"><p>{error}</p><button onClick={load}>Try again</button></div> : !l ? <p role="status">Loading matches…</p> : rows.length ? <div className="grid">{rows.map(u => <Card key={u.id} u={u} reload={load}/>)}</div> : <div className="card empty"><h3>No matches yet</h3><Link to="/search" className="text-link">Try a broader search →</Link></div>}
+  </main>;
+}
+
+function Shortlist() {
+  const [rows,setRows] = useState(null);
+  const [error,setError] = useState('');
+  const load = useCallback(async () => { setError(''); try { setRows(await api('/shortlist')); } catch(e) { setError(e.message); } }, []);
+  useEffect(() => { load(); }, [load]);
+  return <main className="wrap"><div className="section-head"><div><span className="eyebrow">Your private collection</span><h1>Shortlisted profiles</h1><p>Keep the people you would like to revisit in one place.</p></div><Link className="cta" to="/matches">Discover matches →</Link></div>
+    {error ? <div className="card empty"><p>{error}</p><button onClick={load}>Try again</button></div> : !rows ? <p role="status">Loading shortlist…</p> : rows.length ? <div className="grid">{rows.map(u => <Card key={u.id} u={u} reload={load}/>)}</div> : <div className="card empty"><h2>No saved profiles yet</h2><p>Use the heart button on any profile to save it privately.</p><Link className="text-link" to="/matches">Browse matches →</Link></div>}
+  </main>;
+}
+
+function Safety() {
+  const [rows,setRows] = useState(null);
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(null);
+  const load = useCallback(async () => { setError(''); try { setRows(await api('/blocks')); } catch(e) { setError(e.message); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const unblock = async id => { setBusy(id); try { await api('/blocks/' + id, { method:'DELETE' }); toast('Profile unblocked'); await load(); } catch {} finally { setBusy(null); } };
+  return <main className="wrap"><div className="section-head"><div><span className="eyebrow">Trust and privacy</span><h1>Your safety center</h1><p>You control who can contact you through the platform.</p></div></div>
+    <div className="card safety-panel"><h2>Blocked profiles</h2><p>Blocking hides both members from each other and removes existing interests. Unblocking does not restore those interests.</p>
+    {error ? <><p>{error}</p><button onClick={load}>Try again</button></> : !rows ? <p>Loading…</p> : !rows.length ? <p>No blocked profiles.</p> : rows.map(u => <div className="blocked-row" key={u.id}><strong>{u.name}</strong><button className="ghost sm" disabled={busy===u.id} onClick={() => unblock(u.id)}>Unblock</button></div>)}</div>
+    <div className="card safety-panel"><h2>Stay safe when connecting</h2><p>Never share passwords, financial information or money. Keep early conversations on the platform, and meet in a public place if you choose to meet. Report suspicious profiles from their profile page.</p></div>
+  </main>;
 }
 
 // ==========================================
@@ -721,7 +727,10 @@ function Search() {
     religion: '',
     education: '',
     city: '',
-    name: ''
+    name: '',
+    profession: '',
+    photo_only: false,
+    sort: 'match'
   });
 
   const [l, setL] = useState([]);
@@ -796,11 +805,14 @@ function Search() {
             <label>City</label>
             <input value={f.city} onChange={s('city')} />
           </div>
+          <div><label>Profession<input value={f.profession} onChange={s('profession')} /></label></div>
+          <div><label>Sort<select value={f.sort} onChange={s('sort')}><option value="match">Preference match</option><option value="recent">Newest</option><option value="age_asc">Youngest first</option><option value="age_desc">Oldest first</option></select></label></div>
+          <label className="check-field"><input type="checkbox" checked={f.photo_only} onChange={e => setF({...f, photo_only:e.target.checked})}/> With photo only</label>
         </div>
 
         <br />
 
-        <button onClick={run}>🔍 Search</button>
+        <button onClick={run}>Find profiles →</button>
       </div>
 
       <div className="grid">
@@ -820,20 +832,22 @@ function Search() {
 
 function ProfileView() {
   const { id } = useParams();
-
+  const nav = useNavigate();
+  const [error, setError] = useState('');
   const [u, setU] = useState(null);
 
-  const load = () =>
-    api('/profile/' + id)
-      .then(setU)
-      .catch(() => {});
+  const load = () => {
+    setError('');
+    return api('/profile/' + id).then(setU).catch(e => {setU(null); setError(e.message);});
+  };
 
   useEffect(() => {
+    setU(null);
     load();
   }, [id]);
 
   if (!u) {
-    return <div className="wrap">Loading…</div>;
+    return <div className="wrap">{error ? <><p>{error}</p><Link to="/matches">Back to matches</Link></> : 'Loading…'}</div>;
   }
 
   const rep = async () => {
@@ -865,6 +879,7 @@ function ProfileView() {
         <Av u={u} s={140} />
 
         <h2>{u.name}, {u.age}</h2>
+        {u.score != null && <div className="score">{u.score}% preference match</div>}
 
         <div className="det" style={{ textAlign: 'left' }}>
           {[
@@ -906,9 +921,14 @@ function ProfileView() {
 
         {' '}
 
-        <button className="ghost sm" onClick={rep}>
-          ⚑ Report
-        </button>
+        <div className="profile-safety-actions">
+          <SaveButton u={u} reload={load} />
+          <button className="ghost sm" onClick={rep}>Report profile</button>
+          <button className="ghost sm" onClick={async () => {
+            if (!window.confirm('Block this profile? Existing interests will be removed and you will not be able to chat.')) return;
+            try { await api('/blocks/' + u.id, {method:'PUT'}); toast('Profile blocked'); nav('/matches'); } catch {}
+          }}>Block profile</button>
+        </div>
       </div>
     </div>
   );
@@ -1035,22 +1055,28 @@ function Chat() {
       .catch(() => {});
   }, []);
 
-  const pull = useCallback(
-    () =>
-      sel &&
-      api('/chat/' + sel.id)
-        .then(setMsgs)
-        .catch(() => {}),
-    [sel]
-  );
+  const [refresh, setRefresh] = useState(0);
+  const [chatError, setChatError] = useState('');
+  const pull = () => setRefresh(n => n + 1);
 
   useEffect(() => {
-    pull();
-
-    const t = setInterval(pull, 3000);
-
-    return () => clearInterval(t);
-  }, [pull]);
+    if (!sel) return;
+    let alive = true;
+    let pending = false;
+    const poll = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const next = await api('/chat/' + sel.id);
+        if (alive) { setMsgs(next); setChatError(''); }
+      } catch (e) {
+        if (alive) { setMsgs([]); setChatError(e.message); }
+      } finally { pending = false; }
+    };
+    poll();
+    const t = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [sel, refresh]);
 
   useEffect(() => {
     end.current?.scrollIntoView();
@@ -1061,13 +1087,11 @@ function Chat() {
 
     if (!txt.trim()) return;
 
-    await api('/chat/' + sel.id, {
-      method: 'POST',
-      body: { body: txt }
-    });
-
-    setTxt('');
-    pull();
+    try {
+      await api('/chat/' + sel.id, { method: 'POST', body: { body: txt } });
+      setTxt('');
+      pull();
+    } catch (e) { setChatError(e.message); }
   };
 
   return (
@@ -1080,7 +1104,7 @@ function Chat() {
             <div
               key={u.id}
               className={sel?.id === u.id ? 'on' : ''}
-              onClick={() => setSel(u)}
+              onClick={() => { setMsgs([]); setChatError(''); setSel(u); }}
             >
               <Av u={u} s={40} />
               {u.name}
@@ -1102,6 +1126,7 @@ function Chat() {
           {sel ? (
             <>
               <b>{sel.name}</b>
+              {chatError && <p role="alert">{chatError}</p>}
 
               <div className="msgs">
                 {msgs.map(m => (
@@ -1126,7 +1151,7 @@ function Chat() {
                   placeholder="Type a message…"
                 />
 
-                <button>Send</button>
+                <button disabled={Boolean(chatError)}>Send</button>
               </form>
             </>
           ) : (
@@ -1644,6 +1669,8 @@ export default function App() {
             }
           />
 
+          <Route path="/shortlist" element={<Guard><Shortlist /></Guard>} />
+          <Route path="/safety" element={<Guard><Safety /></Guard>} />
           <Route
             path="/search"
             element={
