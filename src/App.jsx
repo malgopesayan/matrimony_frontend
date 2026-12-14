@@ -31,7 +31,7 @@ let toast = () => {};
 // API HELPER FUNCTION
 // ==========================================
 
-export async function api(p, { method = 'GET', body, form } = {}) {
+export async function api(p, { method = 'GET', body, form, silent = false } = {}) {
   try {
     const headers = {};
 
@@ -69,7 +69,7 @@ export async function api(p, { method = 'GET', body, form } = {}) {
           ? data.detail
           : data.message || `Request failed (${response.status})`;
 
-      toast(message);
+      if (!silent) toast(message);
 
       throw new Error(message);
     }
@@ -1058,128 +1058,124 @@ function Interests() {
 // CHAT
 // ==========================================
 
+const CHAT_ZONE = 'Asia/Kolkata';
+const chatClock = new Intl.DateTimeFormat('en-IN', { timeZone: CHAT_ZONE, hour:'numeric', minute:'2-digit', hour12:true });
+const chatDay = new Intl.DateTimeFormat('en-IN', { timeZone: CHAT_ZONE, day:'numeric', month:'short', year:'numeric' });
+const dayKey = ts => chatDay.format(new Date(ts * 1000));
+const timeLabel = ts => Number.isFinite(ts) ? chatClock.format(new Date(ts * 1000)) : '';
+function dateLabel(ts) {
+  if (!Number.isFinite(ts)) return '';
+  const now = Date.now()/1000;
+  return dayKey(ts) === dayKey(now) ? 'Today' : dayKey(ts) === dayKey(now-86400) ? 'Yesterday' : dayKey(ts);
+}
+function presenceLabel(u) {
+  if (u?.online) return 'Online';
+  if (!Number.isFinite(u?.last_seen)) return 'Last seen unavailable';
+  const date = dateLabel(u.last_seen);
+  return 'Last seen ' + (date === 'Today' || date === 'Yesterday' ? date.toLowerCase() : date) + ' at ' + timeLabel(u.last_seen);
+}
 function Chat() {
   const { user } = useAuth();
-
-  const [list, setList] = useState([]);
-  const [sel, setSel] = useState(null);
-  const [msgs, setMsgs] = useState([]);
-  const [txt, setTxt] = useState('');
-
-  const end = useRef();
-
-  useEffect(() => {
-    api('/chats')
-      .then(setList)
-      .catch(() => {});
-  }, []);
-
-  const [refresh, setRefresh] = useState(0);
-  const [chatError, setChatError] = useState('');
-  const pull = () => setRefresh(n => n + 1);
+  const [list,setList] = useState([]);
+  const [listReady,setListReady] = useState(false);
+  const [listError,setListError] = useState('');
+  const [selected,setSelected] = useState(null);
+  const [snapshot,setSnapshot] = useState({id:null,rows:[]});
+  const [txt,setTxt] = useState('');
+  const [error,setError] = useState('');
+  const [sending,setSending] = useState(false);
+  const [refresh,setRefresh] = useState(0);
+  const end = useRef(null);
+  const sel = list.find(u => u.id === selected);
+  const msgs = snapshot.id === selected ? snapshot.rows : [];
+  const lastId = msgs[msgs.length-1]?.id;
 
   useEffect(() => {
-    if (!sel) return;
-    let alive = true;
-    let pending = false;
+    let alive = true, busy = false;
     const poll = async () => {
-      if (pending) return;
-      pending = true;
+      if (busy) return;
+      busy = true;
       try {
-        const next = await api('/chat/' + sel.id);
-        if (alive) { setMsgs(next); setChatError(''); }
-      } catch (e) {
-        if (alive) { setMsgs([]); setChatError(e.message); }
-      } finally { pending = false; }
+        const rows = await api('/chats', {silent:true});
+        if (alive) { setList(rows); setListReady(true); setListError(''); }
+      } catch (e) { if (alive) setListError(e.message); }
+      finally { busy = false; }
     };
     poll();
-    const t = setInterval(poll, 3000);
-    return () => { alive = false; clearInterval(t); };
-  }, [sel, refresh]);
+    const timer = setInterval(poll, 5000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [user.id, refresh]);
 
   useEffect(() => {
-    end.current?.scrollIntoView();
-  }, [msgs]);
+    if (listReady && selected != null && !sel) { setSelected(null); setSnapshot({id:null,rows:[]}); setTxt(''); }
+  }, [listReady, selected, sel]);
 
+  useEffect(() => {
+    if (selected == null) return;
+    let alive = true, busy = false;
+    const poll = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const rows = await api('/chat/' + selected, {silent:true});
+        if (alive) { setSnapshot({id:selected,rows}); setError(''); }
+      } catch (e) { if (alive) { setSnapshot({id:selected,rows:[]}); setError(e.message); } }
+      finally { busy = false; }
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [selected, refresh]);
+
+  useEffect(() => { end.current?.scrollIntoView({block:'end'}); }, [selected,lastId]);
+
+  const choose = id => { if (sending || selected === id) return; setSelected(id); setSnapshot({id:null,rows:[]}); setTxt(''); setError(''); };
   const send = async e => {
     e.preventDefault();
-
-    if (!txt.trim()) return;
-
+    if (!sel || !txt.trim() || sending || error) return;
+    setSending(true);
     try {
-      await api('/chat/' + sel.id, { method: 'POST', body: { body: txt } });
-      setTxt('');
-      pull();
-    } catch (e) { setChatError(e.message); }
+      await api('/chat/' + sel.id, {method:'POST',body:{body:txt}});
+      setTxt(''); setRefresh(n => n+1);
+    } catch(e) { setError(e.message); }
+    finally { setSending(false); }
   };
-
-  return (
-    <div className="wrap">
-      <h2>Chat</h2>
-
-      <div className="chat">
-        <div className="card side">
-          {list.map(u => (
-            <div
-              key={u.id}
-              className={sel?.id === u.id ? 'on' : ''}
-              onClick={() => { setMsgs([]); setChatError(''); setSel(u); }}
-            >
-              <Av u={u} s={40} />
-              {u.name}
-            </div>
-          ))}
-
-          {!list.length && (
-            <p>Chat unlocks once an interest is accepted.</p>
-          )}
-        </div>
-
-        <div
-          className="card"
-          style={{
-            display: 'flex',
-            flexDirection: 'column'
-          }}
-        >
-          {sel ? (
-            <>
-              <b>{sel.name}</b>
-              {chatError && <p role="alert">{chatError}</p>}
-
-              <div className="msgs">
-                {msgs.map(m => (
-                  <div
-                    key={m.id}
-                    className={'m ' + (m.from_id === user.id ? 'me' : '')}
-                  >
-                    {m.body}
-                  </div>
-                ))}
-
-                <div ref={end} />
-              </div>
-
-              <form
-                onSubmit={send}
-                style={{ display: 'flex', gap: 8 }}
-              >
-                <input
-                  value={txt}
-                  onChange={e => setTxt(e.target.value)}
-                  placeholder="Type a message…"
-                />
-
-                <button disabled={Boolean(chatError)}>Send</button>
-              </form>
-            </>
-          ) : (
-            <p>Select a match to start chatting.</p>
-          )}
-        </div>
-      </div>
+  return <main className="wrap chat-page">
+    <div className="chat-title"><div><h2>Messages</h2><p>Connect with your accepted matches.</p></div><span>All times in IST</span></div>
+    <div className="chat modern-chat">
+      <aside className="card chat-sidebar">
+        <h3>Conversations</h3>
+        {listError && <p role="alert" className="chat-notice">{listError}</p>}
+        {!listReady && !listError && <p className="chat-notice">Loading conversations…</p>}
+        {listReady && !list.length && <p className="chat-notice">Chat unlocks once an interest is accepted.</p>}
+        {list.map(u => <button type="button" key={u.id} className={'conversation '+(selected===u.id?'selected':'')} onClick={()=>choose(u.id)} disabled={sending} aria-pressed={selected===u.id}>
+          <span className="presence-avatar"><Av u={u} s={46}/>{u.online && <i className="online-dot" aria-hidden="true"/>}</span>
+          <span className="conversation-info"><strong>{u.name}</strong><span className={u.online?'presence-online':'presence-offline'}>{presenceLabel(u)}</span>{u.last_message && <small className="last-message">{u.last_message.body}</small>}</span>
+          {u.last_message && <span className="conversation-time">{dateLabel(u.last_message.ts)==='Today'?timeLabel(u.last_message.ts):dateLabel(u.last_message.ts)}</span>}
+        </button>)}
+      </aside>
+      <section className="card chat-panel">
+        {sel ? <>
+          <header className="chat-header"><span className="presence-avatar"><Av u={sel} s={48}/>{sel.online && <i className="online-dot" aria-hidden="true"/>}</span><div><Link to={'/u/'+sel.id}><strong>{sel.name}</strong></Link><span className={sel.online?'presence-online':'presence-offline'}>{presenceLabel(sel)}</span></div></header>
+          {error && <p role="alert" className="chat-notice">{error}</p>}
+          <div className="msgs chat-messages">
+            {snapshot.id !== selected && <p className="chat-notice">Loading messages…</p>}
+            {snapshot.id === selected && !msgs.length && !error && <p className="chat-notice">Say hello and start your conversation.</p>}
+            {msgs.map((m,i) => {
+              const mine = m.from_id === user.id;
+              const newDay = i===0 || dayKey(m.ts)!==dayKey(msgs[i-1].ts);
+              return <div className="message-group" key={m.id}>
+                {newDay && <span className="chat-date">{dateLabel(m.ts)}</span>}
+                <div className={'message-line '+(mine?'outgoing':'incoming')}><div className="m chat-bubble"><span>{m.body}</span><time dateTime={new Date(m.ts*1000).toISOString()}>{timeLabel(m.ts)}</time></div></div>
+              </div>;
+            })}
+            <div ref={end}/>
+          </div>
+          <form className="chat-composer" onSubmit={send}><input aria-label="Message" value={txt} onChange={e=>setTxt(e.target.value)} maxLength={1000} placeholder="Type a message…" disabled={sending||Boolean(error)}/><button disabled={sending||!txt.trim()||Boolean(error)}>{sending?'Sending…':'Send'}</button></form>
+        </> : <div className="chat-empty"><span aria-hidden="true">♡</span><h3>Your conversations</h3><p>Select an accepted match to start chatting.</p></div>}
+      </section>
     </div>
-  );
+  </main>;
 }
 
 // ==========================================
@@ -1654,8 +1650,39 @@ export default function App() {
     load();
   }, []);
 
-  // Logout
-  const logout = () => {
+  // One presence session per mounted tab; no client-supplied user identity or timestamp.
+  const presenceSession = useRef(null);
+  const presencePending = useRef(null);
+  const signingOut = useRef(false);
+  useEffect(() => {
+    if (!user || user.status !== 'active' || user.role !== 'user') return;
+    signingOut.current = false;
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const session_id = Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+    presenceSession.current = session_id;
+    let alive = true;
+    const beat = () => {
+      if (!alive || signingOut.current || document.hidden || presencePending.current) return;
+      const request = api('/presence', {method:'POST',body:{session_id},silent:true}).catch(()=>{});
+      presencePending.current = request;
+      request.finally(() => { if(presencePending.current===request) presencePending.current=null; });
+    };
+    beat();
+    const timer = setInterval(beat, 15000);
+    document.addEventListener('visibilitychange',beat);
+    return () => { alive=false; clearInterval(timer); document.removeEventListener('visibilitychange',beat); };
+  }, [user?.id, user?.status, user?.role]);
+
+  // Logout ends only this tab's presence; other open sessions stay online.
+  const logout = async () => {
+    signingOut.current = true;
+    const session_id = presenceSession.current;
+    if (session_id) {
+      await presencePending.current;
+      await api('/presence/offline', {method:'POST',body:{session_id},silent:true}).catch(()=>{});
+    }
+    presenceSession.current = null;
     localStorage.removeItem('t');
     setUser(null);
   };
