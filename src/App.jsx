@@ -336,7 +336,7 @@ function Login() {
         Login
       </button>
 
-      {(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true') && (
+      {(import.meta.env.VITE_ENABLE_DEMO_LOGIN !== 'false') && (
         <section className="demo-login" aria-label="Demo accounts">
           <h3>Try a demo account</h3>
           <p>Choose a sample profile to fill in the login form. For testing only.</p>
