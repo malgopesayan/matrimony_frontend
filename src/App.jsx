@@ -336,10 +336,29 @@ function Login() {
         Login
       </button>
 
-      <p style={{ fontSize: 12, color: 'var(--mut)' }}>
-        Demo: priya@demo.com / demo123 ·
-        Admin: admin@matri.local / admin123
-      </p>
+      {(import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true') && (
+        <section className="demo-login" aria-label="Demo accounts">
+          <h3>Try a demo account</h3>
+          <p>Choose a sample profile to fill in the login form. For testing only.</p>
+          <div className="demo-grid">
+            {[
+              ['Priya Sharma', 'Bride · Pune', 'priya@demo.com'],
+              ['Anjali Patil', 'Bride · Mumbai', 'anjali@demo.com'],
+              ['Rahul Verma', 'Groom · Pune', 'rahul@demo.com'],
+              ['Amit Deshmukh', 'Groom · Mumbai', 'amit@demo.com']
+            ].map(([name, detail, email]) => (
+              <button key={email} type="button" className="demo-account"
+                onClick={() => setF({ login: email, password: 'demo123' })}>
+                <strong>{name}</strong>
+                <small>{detail}</small>
+                <span>{email}</span>
+                <span>Password: demo123</span>
+                <b>Use demo account →</b>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </form>
   );
 }
